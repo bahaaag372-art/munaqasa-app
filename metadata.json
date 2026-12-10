@@ -1,0 +1,8 @@
+{
+  "name": "مناقصة | Munaqasa",
+  "description": "سوق عروض الأسعار العكسي الموثوق في سوريا — اطلب تسعيرتك خلال 60 ثانية وقارن عروض التجار الموثقين بشفافية وأمان.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
