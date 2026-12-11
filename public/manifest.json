@@ -1,0 +1,25 @@
+{
+  "name": "مناقصة - Munaqasa",
+  "short_name": "مناقصة",
+  "description": "منصة طلبات وعروض الأسعار",
+  "start_url": "/munaqasa-app/",
+  "scope": "/munaqasa-app/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0f172a",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/munaqasa-app/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/munaqasa-app/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
