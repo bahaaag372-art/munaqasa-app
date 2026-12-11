@@ -10,13 +10,13 @@
   "orientation": "portrait",
   "icons": [
     {
-      "src": "/munaqasa-app/icon-192.png",
+      "src": "/munaqasa-app/1797015003585.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any maskable"
     },
     {
-      "src": "/munaqasa-app/icon-512.png",
+      "src": "/munaqasa-app/1797015003585.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"
