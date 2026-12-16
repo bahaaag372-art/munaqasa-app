@@ -118,6 +118,14 @@ import { CustomerFlow, type RequireAuthRequest } from './components/CustomerFlow
 import { MerchantFlow } from './components/MerchantFlow';
 import { MerchantOnboarding } from './components/MerchantOnboarding';
 import { AdminFlow } from './components/AdminFlow';
+// [TEMP PREVIEW MODE - DELETE BEFORE PRODUCTION]
+import {
+  ENABLE_PREVIEW_LOGIN_MODE,
+  buildCustomerPreviewAppState,
+  buildMerchantPreviewAppState,
+  isPreviewSessionActive,
+  stripPreviewMockDataFromState,
+} from './utils/previewAuthMock';
 
 function loadInitialState(): AppState {
   const storedBans = loadBannedAccountsFromStorage();
@@ -165,10 +173,14 @@ export function App() {
   const [dismissedBannerIds, setDismissedBannerIds] = useState<string[]>([]);
 
   const refreshFromSupabase = useCallback(async () => {
+    // [TEMP PREVIEW MODE - DELETE BEFORE PRODUCTION]
+    if (isPreviewSessionActive(stateRef.current.session)) return;
+
     const res = await fetchMarketplaceSnapshot(stateRef.current);
     setSchemaReady(res.schemaReady);
     if (res.schemaReady) {
       setState((prev) => {
+        if (isPreviewSessionActive(prev.session)) return prev;
         const merged: AppState = {
           ...res.state,
           bannedAccounts:
@@ -228,20 +240,21 @@ export function App() {
           'مستخدم مناقصة';
 
         setState((prev) => {
-          const resolvedRole = prev.session.isAuthenticated
-            ? prev.session.role
+          const basePrev = stripPreviewMockDataFromState(prev);
+          const resolvedRole = basePrev.session.isAuthenticated
+            ? basePrev.session.role
             : resolvePendingOAuthRole(pendingRole, undefined);
 
-          let nextMerchants = prev.merchants;
-          let nextActiveMerchantId = prev.session.activeMerchantId;
-          let resolvedOnboarding = prev.session.onboardingCompleted;
+          let nextMerchants = basePrev.merchants;
+          let nextActiveMerchantId = basePrev.session.activeMerchantId;
+          let resolvedOnboarding = basePrev.session.onboardingCompleted;
 
           if (resolvedRole === 'merchant') {
             const saved = findSavedMerchantSnapshot({
               userId: user.id,
               email: user.email,
             });
-            const existing = prev.merchants.find((m) => m.id === user.id);
+            const existing = basePrev.merchants.find((m) => m.id === user.id);
             if (!existing) {
               const placeholderMerchant: Merchant = saved
                 ? {
@@ -300,7 +313,7 @@ export function App() {
                     avatar: DEFAULT_MERCHANT_AVATAR,
                     savedTemplates: [],
                   };
-              nextMerchants = [placeholderMerchant, ...prev.merchants];
+              nextMerchants = [placeholderMerchant, ...basePrev.merchants];
               resolvedOnboarding = Boolean(placeholderMerchant.onboardingCompleted);
             } else {
               resolvedOnboarding = Boolean(existing.onboardingCompleted);
@@ -309,13 +322,13 @@ export function App() {
           }
 
           return {
-            ...prev,
+            ...basePrev,
             merchants: nextMerchants,
             session: {
-              ...prev.session,
+              ...basePrev.session,
               isAuthenticated: true,
               role: resolvedRole,
-              email: user.email ?? prev.session.email,
+              email: user.email ?? basePrev.session.email,
               displayName: metaName,
               activeCustomerId: user.id,
               activeMerchantId: nextActiveMerchantId,
@@ -323,7 +336,7 @@ export function App() {
               authProvider:
                 user.app_metadata?.provider === 'google'
                   ? 'google'
-                  : prev.session.authProvider,
+                  : basePrev.session.authProvider,
             },
           };
         });
@@ -952,7 +965,8 @@ export function App() {
         districts: cleanPayloadDistricts,
       });
 
-    setState((prev) => {
+    setState((rawPrev) => {
+      const prev = stripPreviewMockDataFromState(rawPrev);
       let nextMerchants = prev.merchants;
       let nextMerchantId = prev.session.activeMerchantId;
       let resolvedOnboarding = true;
@@ -1358,6 +1372,7 @@ export function App() {
       }
     }
     void signOutSupabase();
+    supabaseUserIdRef.current = null;
     setSupabaseUserId(null);
     setActiveRequestId(null);
     setWizardOpen(false);
@@ -1366,13 +1381,51 @@ export function App() {
     setAuthPromptReason('');
     setAuthBanMessage('');
     setAuthScreenOpen(true);
-    setState((prev) => ({
-      ...prev,
-      session: {
-        ...prev.session,
-        isAuthenticated: false,
-      },
-    }));
+    setState((prev) => {
+      const cleaned = stripPreviewMockDataFromState(prev);
+      return {
+        ...cleaned,
+        session: {
+          ...cleaned.session,
+          isAuthenticated: false,
+          authProvider: undefined,
+        },
+      };
+    });
+  };
+
+  // [TEMP PREVIEW MODE - DELETE BEFORE PRODUCTION]
+  const handleEnterMerchantPreview = () => {
+    if (!ENABLE_PREVIEW_LOGIN_MODE) return;
+    supabaseUserIdRef.current = null;
+    setSupabaseUserId(null);
+    setActiveRequestId(null);
+    setWizardOpen(false);
+    setSettingsOpen(false);
+    setAuthModalOpen(false);
+    setAuthScreenOpen(false);
+    setPendingPostAuthAction(null);
+    setAuthPromptReason('');
+    setAuthBanMessage('');
+    setDismissedBannerIds([]);
+    setState((prev) => buildMerchantPreviewAppState(prev));
+  };
+
+  // [TEMP PREVIEW MODE - DELETE BEFORE PRODUCTION]
+  const handleEnterCustomerPreview = () => {
+    if (!ENABLE_PREVIEW_LOGIN_MODE) return;
+    supabaseUserIdRef.current = null;
+    setSupabaseUserId(null);
+    setActiveRequestId(null);
+    setWizardOpen(false);
+    setSettingsOpen(false);
+    setAuthModalOpen(false);
+    setAuthScreenOpen(false);
+    setPendingPostAuthAction(null);
+    setAuthPromptReason('');
+    setAuthBanMessage('');
+    setDismissedBannerIds([]);
+    setState((prev) => buildCustomerPreviewAppState(prev));
   };
 
   const handleInstantDemoEnter = (role: Role) => {
@@ -1381,15 +1434,18 @@ export function App() {
       setAuthScreenOpen(true);
       return;
     }
-    setState((prev) => ({
-      ...prev,
-      session: {
-        ...prev.session,
-        isAuthenticated: true,
-        role: 'admin',
-        displayName: prev.session.displayName || 'مدير منصة مناقصة',
-      },
-    }));
+    setState((rawPrev) => {
+      const prev = stripPreviewMockDataFromState(rawPrev);
+      return {
+        ...prev,
+        session: {
+          ...prev.session,
+          isAuthenticated: true,
+          role: 'admin',
+          displayName: prev.session.displayName || 'مدير منصة مناقصة',
+        },
+      };
+    });
     setAuthScreenOpen(false);
     setAuthPromptReason('');
     setPendingPostAuthAction(null);
@@ -1908,6 +1964,12 @@ export function App() {
         }}
         onCompleteAuth={handleCompleteAuth}
         onInstantDemoEnter={handleInstantDemoEnter}
+        onEnterMerchantPreview={
+          ENABLE_PREVIEW_LOGIN_MODE ? handleEnterMerchantPreview : undefined
+        }
+        onEnterCustomerPreview={
+          ENABLE_PREVIEW_LOGIN_MODE ? handleEnterCustomerPreview : undefined
+        }
       />
     );
   }
@@ -2441,6 +2503,12 @@ export function App() {
         initialRole={activeRole}
         initialReferralCode={urlReferralCode}
         onCompleteAuth={handleCompleteAuth}
+        onEnterMerchantPreview={
+          ENABLE_PREVIEW_LOGIN_MODE ? handleEnterMerchantPreview : undefined
+        }
+        onEnterCustomerPreview={
+          ENABLE_PREVIEW_LOGIN_MODE ? handleEnterCustomerPreview : undefined
+        }
       />
 
       {activeRole !== 'admin' && (

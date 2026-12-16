@@ -132,6 +132,15 @@ import {
   SYRIAN_CITIES,
 } from '../data/seedData';
 import { TEST_INITIAL_STATE as INITIAL_STATE } from './__fixtures__/marketplaceTestFixture';
+import {
+  ENABLE_PREVIEW_LOGIN_MODE,
+  PREVIEW_CUSTOMER_ID,
+  PREVIEW_MERCHANT_ID,
+  buildCustomerPreviewAppState,
+  buildMerchantPreviewAppState,
+  isPreviewSessionActive,
+  stripPreviewMockDataFromState,
+} from './previewAuthMock';
 
 test('sanitizeChatMessage masks Syrian mobile numbers, Arabic digits, and external URLs', () => {
   const res1 = sanitizeChatMessage('تواصل معي على الرقم 0933123456 للتفاصيل');
@@ -3239,5 +3248,89 @@ test('Instant Ban/Expel system blocks same phone reuse across formats, hides act
     false
   );
 });
+
+test('Merchant & Customer preview mock state builds complete non-null dashboards and strips cleanly without polluting production INITIAL_STATE', () => {
+  assert.equal(ENABLE_PREVIEW_LOGIN_MODE, true);
+  assert.equal(PRODUCTION_INITIAL_STATE.merchants.length, 0);
+  assert.equal(PRODUCTION_INITIAL_STATE.requests.length, 0);
+
+  // 1. Merchant preview mode
+  const merchState = buildMerchantPreviewAppState(PRODUCTION_INITIAL_STATE);
+  assert.equal(isPreviewSessionActive(merchState.session), true);
+  assert.equal(merchState.session.isAuthenticated, true);
+  assert.equal(merchState.session.role, 'merchant');
+  assert.equal(merchState.session.onboardingCompleted, true);
+  assert.equal(merchState.session.activeMerchantId, PREVIEW_MERCHANT_ID);
+
+  const activeMerch = merchState.merchants.find((m) => m.id === PREVIEW_MERCHANT_ID);
+  assert.ok(activeMerch);
+  assert.equal(activeMerch.verified, true);
+  assert.ok(activeMerch.pointsBalance > 0);
+  assert.ok(activeMerch.savedTemplates.length >= 2);
+  assert.ok(activeMerch.categoryIds.length >= 2);
+
+  // Available requests, pending bids, chats, completed deals, direct ad requests, ads & wallet
+  const available = getAvailableRequestsForMerchant({
+    requests: merchState.requests,
+    merchant: activeMerch,
+  });
+  assert.ok(available.length >= 3);
+  assert.ok(getPendingDirectAdRequestsForMerchant(merchState.requests, merchState.quotes, activeMerch.id).length >= 1);
+  assert.ok(merchState.quotes.some((q) => q.merchantId === activeMerch.id && q.status === 'pending'));
+  assert.ok(merchState.quotes.some((q) => q.merchantId === activeMerch.id && q.status === 'accepted'));
+  assert.ok(merchState.messages.length >= 2);
+  assert.ok(merchState.walletLedger.length >= 3);
+  assert.ok(merchState.topUpRequests.length >= 1);
+  assert.ok(merchState.merchantNotifications.some((n) => n.merchantId === activeMerch.id && !n.read));
+  assert.ok(merchState.merchantAdBookings.some((b) => b.merchantId === activeMerch.id && b.status === 'live'));
+  assert.ok(getActiveHeroBanners(merchState.adBanners).length >= 1);
+  assert.ok(merchState.referrals.length >= 1);
+  assert.ok(merchState.supportTickets.length >= 1);
+
+  // Submitting a quote in merchant preview succeeds cleanly
+  const quoteRes = submitQuoteToState(merchState, {
+    requestId: available[0].id,
+    merchantId: activeMerch.id,
+    price: 1950,
+    currency: 'USD',
+    deliveryHours: 24,
+    deliveryLabel: 'تركيب خلال 24 ساعة',
+    warranty: 'كفالة سنتان',
+    notes: 'عرض تجريبي شامل التركيب والضمان.',
+  });
+  assert.equal(quoteRes.error, undefined);
+  assert.ok(quoteRes.quote);
+
+  // 2. Customer preview mode
+  const custState = buildCustomerPreviewAppState(merchState);
+  assert.equal(isPreviewSessionActive(custState.session), true);
+  assert.equal(custState.session.isAuthenticated, true);
+  assert.equal(custState.session.role, 'customer');
+  assert.equal(custState.session.activeCustomerId, PREVIEW_CUSTOMER_ID);
+  assert.ok(custState.requests.some((r) => r.customerId === PREVIEW_CUSTOMER_ID && r.status === 'open'));
+  assert.ok(custState.requests.some((r) => r.customerId === PREVIEW_CUSTOMER_ID && r.status === 'awarded'));
+  assert.ok(custState.quotes.length >= 3);
+  assert.ok(custState.messages.length >= 2);
+  assert.equal(
+    canCustomerCreateOpenRequest({
+      requests: custState.requests,
+      customerId: PREVIEW_CUSTOMER_ID,
+      maxOpenRequestsPerCustomer: custState.adminSettings.maxOpenRequestsPerCustomer,
+    }).allowed,
+    true
+  );
+
+  // 3. Stripping preview mock data removes all preview_* items cleanly
+  const stripped = stripPreviewMockDataFromState(custState);
+  assert.equal(stripped.merchants.length, 0);
+  assert.equal(stripped.requests.length, 0);
+  assert.equal(stripped.quotes.length, 0);
+  assert.equal(stripped.messages.length, 0);
+  assert.equal(stripped.adBanners.length, 0);
+  assert.equal(stripped.supportTickets.length, 0);
+  assert.equal(stripped.session.activeMerchantId, '');
+  assert.equal(stripped.session.activeCustomerId, '');
+});
+
 
 

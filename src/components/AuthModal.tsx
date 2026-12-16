@@ -16,6 +16,8 @@ import {
 } from '../utils/marketplaceLogic';
 import { signInWithGoogleSupabase } from '../services/supabaseMarketplace';
 import { LocationMapPicker } from './LocationMapPicker';
+// [TEMP PREVIEW MODE - DELETE BEFORE PRODUCTION]
+import { ENABLE_PREVIEW_LOGIN_MODE } from '../utils/previewAuthMock';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -42,6 +44,9 @@ interface AuthModalProps {
     phoneVerified?: boolean;
     provider: 'phone' | 'google' | 'apple';
   }) => void;
+  // [TEMP PREVIEW MODE - DELETE BEFORE PRODUCTION]
+  onEnterMerchantPreview?: () => void;
+  onEnterCustomerPreview?: () => void;
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -54,6 +59,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   initialRole = 'customer',
   initialReferralCode = '',
   onCompleteAuth,
+  onEnterMerchantPreview,
+  onEnterCustomerPreview,
 }) => {
   const [step, setStep] = useState<'phone' | 'otp' | 'onboarding' | 'admin_pin'>('phone');
   const [targetRole, setTargetRole] = useState<Role>(initialRole);
@@ -844,6 +851,39 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               دخول لوحة الإدارة
             </button>
           </form>
+        )}
+
+        {/* [TEMP PREVIEW MODE - DELETE BEFORE PRODUCTION] */}
+        {ENABLE_PREVIEW_LOGIN_MODE && (onEnterMerchantPreview || onEnterCustomerPreview) && (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-indigo-200 pt-3">
+            <span className="text-[11px] font-bold text-slate-500">
+              وضع المعاينة السريعة:
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {onEnterMerchantPreview && (
+                <button
+                  type="button"
+                  data-testid="modal-merchant-preview-login-btn"
+                  onClick={onEnterMerchantPreview}
+                  className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs transition-colors hover:bg-indigo-700"
+                >
+                  <Store className="h-3 w-3" />
+                  <span>دخول تجريبي للتاجر (وضع المعاينة)</span>
+                </button>
+              )}
+              {onEnterCustomerPreview && (
+                <button
+                  type="button"
+                  data-testid="modal-customer-preview-login-btn"
+                  onClick={onEnterCustomerPreview}
+                  className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs transition-colors hover:bg-teal-700"
+                >
+                  <User className="h-3 w-3" />
+                  <span>دخول تجريبي للزبون (وضع المعاينة)</span>
+                </button>
+              )}
+            </div>
+          </div>
         )}
       </div>
     </div>
