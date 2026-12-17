@@ -4,18 +4,25 @@ import {
   ChevronRight,
   FilePlus2,
   Megaphone,
-  ShieldCheck,
   Sparkles,
   Store,
 } from 'lucide-react';
 import type { AdBanner } from '../types';
+import { resolveAdBannerMedia } from '../utils/marketplaceLogic';
 
 const DEFAULT_PROMO_IMAGE = '/src/assets/images/hero_damascus_craft_1796047049407.jpg';
 
 export interface HeroAdBannerCardProps {
   banner: Pick<
     AdBanner,
-    'id' | 'title' | 'description' | 'imageUrl' | 'merchantName' | 'actionLabel'
+    | 'id'
+    | 'title'
+    | 'description'
+    | 'imageUrl'
+    | 'mediaType'
+    | 'videoUrl'
+    | 'merchantName'
+    | 'actionLabel'
   >;
   interactive?: boolean;
   hasSliderControls?: boolean;
@@ -35,48 +42,67 @@ export const HeroAdBannerCard: React.FC<HeroAdBannerCardProps> = ({
   onImageError,
 }) => {
   const [localFailed, setLocalFailed] = useState(false);
-  const hasImage = Boolean(banner.imageUrl) && !imageFailed && !localFailed;
+  const resolvedMedia = resolveAdBannerMedia(banner);
+  const hasMedia = Boolean(resolvedMedia.mediaUrl) && !imageFailed && !localFailed;
   const safeCtaLabel =
     banner.actionLabel && !/واتساب|whatsapp|wa\.me/i.test(banner.actionLabel)
       ? banner.actionLabel
       : 'اطلب عرض سعر مباشر';
 
-  const handleImgError = () => {
+  useEffect(() => {
+    setLocalFailed(false);
+  }, [banner.id, resolvedMedia.mediaUrl, resolvedMedia.mediaType]);
+
+  const handleMediaError = () => {
     setLocalFailed(true);
     onImageError?.();
   };
 
   const innerContent = (
     <>
-      {hasImage ? (
-        <img
-          src={banner.imageUrl}
-          alt={banner.title || 'معاينة الإعلان الممول'}
-          referrerPolicy="no-referrer"
-          onError={handleImgError}
-          className={`h-full w-full object-cover ${
-            interactive ? 'transition-transform duration-500 group-hover:scale-[1.02]' : ''
-          }`}
-        />
+      {hasMedia ? (
+        resolvedMedia.mediaType === 'video' ? (
+          <video
+            src={resolvedMedia.mediaUrl}
+            poster={resolvedMedia.posterImageUrl}
+            autoPlay
+            muted
+            loop
+            playsInline
+            onError={handleMediaError}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <img
+            src={resolvedMedia.mediaUrl}
+            alt={banner.title || 'معاينة الإعلان الممول'}
+            referrerPolicy="no-referrer"
+            onError={handleMediaError}
+            className={`h-full w-full object-cover ${
+              interactive ? 'transition-transform duration-500 group-hover:scale-[1.02]' : ''
+            }`}
+          />
+        )
       ) : (
         <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900 text-emerald-400/50">
           <Megaphone className="h-16 w-16" />
         </div>
       )}
 
-      {/* Bottom-only subtle transparent scrim leaving top and center completely clear */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[48%] bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent" />
+      {/* Subtle thin bottom-only gradient scrim leaving top and center unobstructed */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[30%] bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent" />
 
-      {/* Bottom-Aligned Metadata, Copy & In-App Direct Quote CTA */}
+      {/* Compact Thin Bottom Strip: Metadata, 1-line Copy & Slim CTA */}
       <div
-        className={`absolute inset-x-0 bottom-0 z-10 flex flex-col gap-2.5 sm:flex-row sm:items-end sm:justify-between ${
+        data-testid="hero-ad-overlay-bar"
+        className={`absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-2.5 ${
           hasSliderControls
-            ? 'px-4 pb-12 sm:px-7 sm:pb-5'
-            : 'px-4 pb-4 sm:px-7 sm:pb-5'
+            ? 'px-3.5 pb-10 sm:px-5 sm:pb-3'
+            : 'px-3.5 pb-2.5 sm:px-5 sm:pb-3'
         }`}
       >
-        <div className="max-w-2xl space-y-1 text-right">
-          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold drop-shadow-xs">
+        <div className="min-w-0 max-w-2xl flex-1 space-y-0.5 text-right">
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold leading-tight drop-shadow-xs">
             <span data-testid="hero-ad-sponsored-badge" className="text-amber-300">
               إعلان ممول
             </span>
@@ -85,38 +111,32 @@ export const HeroAdBannerCard: React.FC<HeroAdBannerCardProps> = ({
                 <span aria-hidden="true" className="text-white/45">
                   ·
                 </span>
-                <span className="inline-flex items-center gap-1 text-white">
-                  <Store className="h-3 w-3 text-emerald-300" />
-                  <span>{banner.merchantName}</span>
+                <span className="inline-flex items-center gap-1 text-white/95">
+                  <Store className="h-2.5 w-2.5 text-emerald-300" />
+                  <span className="truncate">{banner.merchantName}</span>
                 </span>
               </>
             )}
-            <span className="hidden items-center gap-1 text-[10px] font-semibold text-emerald-200 sm:inline-flex">
-              <span aria-hidden="true" className="text-white/45">
-                ·
-              </span>
-              <ShieldCheck className="h-3 w-3 text-emerald-300" />
-              <span>طلب خاص داخل التطبيق</span>
-            </span>
           </div>
 
-          <h2 className="line-clamp-1 text-base font-extrabold leading-snug text-white drop-shadow-xs sm:text-xl">
+          <h2 className="line-clamp-1 text-xs font-extrabold leading-tight text-white drop-shadow-xs sm:text-base">
             {banner.title || 'عنوان إعلانك الرئيسي سيظهر هنا'}
           </h2>
           {banner.description && (
-            <p className="line-clamp-1 text-xs leading-relaxed text-slate-100 sm:text-sm">
+            <p className="line-clamp-1 text-[10px] leading-tight text-slate-100/90 sm:text-xs">
               {banner.description}
             </p>
           )}
         </div>
 
-        <div className={`flex shrink-0 items-center ${hasSliderControls ? 'sm:pl-36' : ''}`}>
+        <div className={`flex shrink-0 items-center ${hasSliderControls ? 'sm:pl-32' : ''}`}>
           <span
-            className={`inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs transition-colors whitespace-nowrap ${
+            data-testid="hero-ad-cta-pill"
+            className={`inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white shadow-xs transition-colors whitespace-nowrap sm:px-3.5 ${
               interactive ? 'group-hover:bg-emerald-500' : ''
             }`}
           >
-            <FilePlus2 className="h-3.5 w-3.5" />
+            <FilePlus2 className="h-3 w-3" />
             <span>{safeCtaLabel}</span>
           </span>
         </div>
@@ -199,26 +219,30 @@ export const HeroAdBannerSlider: React.FC<HeroAdBannerSliderProps> = ({
             <div className="h-full w-full bg-gradient-to-br from-slate-900 via-emerald-950 to-slate-900" />
           )}
 
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[48%] bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[30%] bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent" />
 
-          <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col gap-2.5 px-4 pb-4 sm:flex-row sm:items-end sm:justify-between sm:px-7 sm:pb-5">
-            <div className="max-w-2xl space-y-1 text-right">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-300 drop-shadow-xs">
-                <Sparkles className="h-3.5 w-3.5" />
+          <div
+            data-testid="hero-ad-overlay-bar"
+            className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-2.5 px-3.5 pb-2.5 sm:px-5 sm:pb-3"
+          >
+            <div className="min-w-0 max-w-2xl flex-1 space-y-0.5 text-right">
+              <div className="inline-flex items-center gap-1 text-[10px] font-bold leading-tight text-emerald-300 drop-shadow-xs">
+                <Sparkles className="h-3 w-3" />
                 <span>منصة مناقصة الموثوقة</span>
               </div>
-              <h2 className="line-clamp-1 text-base font-extrabold leading-snug text-white drop-shadow-xs sm:text-xl">
+              <h2 className="line-clamp-1 text-xs font-extrabold leading-tight text-white drop-shadow-xs sm:text-base">
                 احصل على أفضل عروض الأسعار من التجار الموثقين في محافظتك
               </h2>
-              <p className="line-clamp-1 text-xs leading-relaxed text-slate-100 sm:text-sm">
-                قارن الأسعار والكفالات بشفافية كاملة مع حماية تامة لرقم هاتفك حتى اعتماد العرض المناسب.
+              <p className="line-clamp-1 text-[10px] leading-tight text-slate-100/90 sm:text-xs">
+                قارن الأسعار والكفالات بشفافية مع حماية لرقم هاتفك حتى اعتماد العرض.
               </p>
             </div>
             <div className="shrink-0">
               <button
                 type="button"
                 onClick={onOpenWizard}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-emerald-500 whitespace-nowrap"
+                data-testid="hero-ad-default-cta-btn"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-xs transition-colors hover:bg-emerald-500 whitespace-nowrap sm:px-4"
               >
                 <span>أطلق طلب تسعيرة مجاني</span>
               </button>
@@ -269,23 +293,23 @@ export const HeroAdBannerSlider: React.FC<HeroAdBannerSliderProps> = ({
         />
       </div>
 
-      {/* Bottom-Left Navigation Arrows & Dots (keeps top and middle of image unobstructed) */}
+      {/* Bottom-Left Compact Navigation Arrows & Dots */}
       {banners.length > 1 && (
-        <div className="absolute bottom-3.5 left-4 z-20 flex items-center gap-1.5 rounded-full border border-white/15 bg-slate-950/65 px-2 py-1 backdrop-blur-xs sm:bottom-6 sm:left-6">
+        <div className="absolute bottom-2 left-3.5 z-20 flex items-center gap-1 rounded-full border border-white/15 bg-slate-950/65 px-1.5 py-0.5 backdrop-blur-xs sm:bottom-3 sm:left-5">
           <button
             type="button"
             onClick={handlePrev}
             data-testid="hero-ad-prev"
             aria-label="الإعلان السابق"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+            className="flex h-6 w-6 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/15 hover:text-white"
           >
-            <ChevronRight className="h-4 w-4" />
+            <ChevronRight className="h-3.5 w-3.5" />
           </button>
 
           <div
             role="tablist"
             aria-label="شرائح الإعلانات الممولة"
-            className="flex items-center gap-1.5 px-1"
+            className="flex items-center gap-1 px-0.5"
           >
             {banners.map((ad, idx) => (
               <button
@@ -298,10 +322,10 @@ export const HeroAdBannerSlider: React.FC<HeroAdBannerSliderProps> = ({
                   e.stopPropagation();
                   setActiveIndex(idx);
                 }}
-                className={`h-2 rounded-full transition-all ${
+                className={`h-1.5 rounded-full transition-all ${
                   idx === safeIndex
-                    ? 'w-6 bg-emerald-400'
-                    : 'w-2 bg-white/45 hover:bg-white/75'
+                    ? 'w-5 bg-emerald-400'
+                    : 'w-1.5 bg-white/45 hover:bg-white/75'
                 }`}
               />
             ))}
@@ -312,9 +336,9 @@ export const HeroAdBannerSlider: React.FC<HeroAdBannerSliderProps> = ({
             onClick={handleNext}
             data-testid="hero-ad-next"
             aria-label="الإعلان التالي"
-            className="flex h-7 w-7 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/15 hover:text-white"
+            className="flex h-6 w-6 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/15 hover:text-white"
           >
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronLeft className="h-3.5 w-3.5" />
           </button>
         </div>
       )}

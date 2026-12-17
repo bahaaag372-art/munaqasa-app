@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -78,6 +78,8 @@ export interface RequireAuthRequest {
 interface CustomerFlowProps {
   isGuest?: boolean;
   onRequireAuth?: (req: RequireAuthRequest) => void;
+  subView?: CustomerSubView;
+  onChangeSubView?: (subView: CustomerSubView) => void;
   requests: MarketplaceRequest[];
   quotes: Quote[];
   messages: ChatMessage[];
@@ -107,6 +109,8 @@ interface CustomerFlowProps {
 export const CustomerFlow: React.FC<CustomerFlowProps> = ({
   isGuest = false,
   onRequireAuth,
+  subView: controlledSubView,
+  onChangeSubView,
   requests,
   quotes,
   messages,
@@ -140,7 +144,15 @@ export const CustomerFlow: React.FC<CustomerFlowProps> = ({
   );
   const [preparingNotice, setPreparingNotice] = useState<string>('');
   const [guestPreviewCategory, setGuestPreviewCategory] = useState<CategoryConfig | null>(null);
-  const [subView, setSubView] = useState<CustomerSubView>('home');
+  const [internalSubView, setInternalSubView] = useState<CustomerSubView>('home');
+  const subView = controlledSubView ?? internalSubView;
+  const setSubView = useCallback(
+    (next: CustomerSubView) => {
+      onChangeSubView?.(next);
+      setInternalSubView(next);
+    },
+    [onChangeSubView]
+  );
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [sortBy, setSortBy] = useState<'lowest_price' | 'highest_rating' | 'fastest_delivery'>(
     'lowest_price'
@@ -198,7 +210,7 @@ export const CustomerFlow: React.FC<CustomerFlowProps> = ({
     if (activeRequestId) {
       setSubView('active_requests');
     }
-  }, [activeRequestId, isGuest]);
+  }, [activeRequestId, isGuest, setSubView]);
 
   const activeCustomerBanners = useMemo(
     () => getActiveBannersForRole(adBanners, 'customer', dismissedBannerIds, nowMs),
@@ -1883,28 +1895,26 @@ export const CustomerFlow: React.FC<CustomerFlowProps> = ({
     );
   }
 
-  // 5. Decluttered Customer Home Screen (Supports Browse Before Login)
-  const displayOpenCount = isGuest ? 0 : openRequests.length;
-  const displayMessagesCount = isGuest ? 0 : messageThreads.length;
-  const displayPastCount = isGuest ? 0 : pastRequests.length;
-
+  // 5. Decluttered Customer Home Screen (Focused exclusively on Request Creation & Category Selection)
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-5">
       {isGuest && (
         <section
           data-testid="guest-browse-banner"
-          className="flex flex-col justify-between gap-4 rounded-2xl border border-emerald-200 bg-emerald-50/90 p-4 text-emerald-950 shadow-xs sm:flex-row sm:items-center sm:px-6"
+          className="flex flex-col justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-3.5 py-2.5 text-emerald-950 shadow-xs sm:flex-row sm:items-center sm:gap-3 sm:px-4"
         >
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-emerald-800">
-              <Sparkles className="h-4 w-4 text-emerald-700" />
-              <span>وضع التصفح الحر — استكشف خدمات «مناقصة» قبل تسجيل الدخول</span>
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-800 sm:text-xs">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+              <span className="truncate">
+                وضع التصفح الحر — استكشف خدمات «مناقصة» قبل تسجيل الدخول
+              </span>
             </div>
-            <p className="text-xs leading-relaxed text-emerald-900/90">
-              تصفّح الأقسام الرئيسية والتخصصات الفرعية وتعرّف على آلية طلب التسعيرات مجاناً. لن يُطلب منك تسجيل الدخول إلا عند إرسال طلب فعلي أو إدارة حسابك.
+            <p className="truncate text-[11px] text-emerald-900/85">
+              تصفّح الأقسام مجاناً، وسجّل دخولك عند طلب تسعيرة.
             </p>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               data-testid="guest-banner-login-btn"
@@ -1914,9 +1924,9 @@ export const CustomerFlow: React.FC<CustomerFlowProps> = ({
                   reason: 'سجّل دخولك أو أنشئ حسابك المجاني لبدء إرسال طلبات التسعيرة.',
                 })
               }
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800"
+              className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-emerald-800 whitespace-nowrap"
             >
-              <LogIn className="h-3.5 w-3.5" />
+              <LogIn className="h-3 w-3" />
               <span>تسجيل الدخول</span>
             </button>
             <button
@@ -1928,9 +1938,9 @@ export const CustomerFlow: React.FC<CustomerFlowProps> = ({
                   reason: 'أنشئ حساب تاجر أو ورشة مجاناً لتحديد تخصصاتك وموقعك على الخريطة والبدء بتقديم العروض.',
                 })
               }
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3.5 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-100/70"
+              className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-white px-3 py-1.5 text-[11px] font-bold text-emerald-900 transition-colors hover:bg-emerald-100/70 whitespace-nowrap"
             >
-              <Store className="h-3.5 w-3.5" />
+              <Store className="h-3 w-3" />
               <span>انضم كتاجر</span>
             </button>
           </div>
@@ -1985,11 +1995,14 @@ export const CustomerFlow: React.FC<CustomerFlowProps> = ({
         </div>
       )}
 
-      {/* Single Bold, Inviting Hero Action Card */}
-      <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 shadow-xs sm:p-9">
-        <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-          <div className="space-y-3.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-emerald-700">
+      {/* Compact Full-Width Hero Action Banner */}
+      <section
+        data-testid="customer-hero-card"
+        className="overflow-hidden rounded-2xl border border-slate-200 bg-white px-4 py-3.5 shadow-xs sm:rounded-3xl sm:px-6 sm:py-4"
+      >
+        <div className="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center lg:gap-5">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-emerald-700">
               <span>دمشق · حلب · حمص · اللاذقية</span>
               {!isGuest && isCustomerPhoneVerified && (
                 <>
@@ -1998,33 +2011,32 @@ export const CustomerFlow: React.FC<CustomerFlowProps> = ({
                     data-testid="customer-phone-verified-indicator"
                     className="inline-flex items-center gap-1 text-emerald-800"
                   >
-                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <ShieldCheck className="h-3 w-3" />
                     <span>حساب موثق برقم الهاتف</span>
                   </span>
                 </>
               )}
             </div>
-            <h1 className="max-w-3xl text-balance text-2xl font-extrabold leading-tight text-slate-900 sm:text-3xl lg:text-4xl">
+            <h1 className="max-w-2xl text-base font-extrabold leading-snug text-slate-900 sm:text-xl lg:text-2xl">
               اطلب تسعيرتك خلال 60 ثانية ودع التجار الموثقين يتنافسون لخدمتك
             </h1>
-            <p className="max-w-2xl text-sm leading-relaxed text-slate-600">
-              حدّد مواصفات طلبك عبر أسئلة ذكية، استقبل حتى {adminSettings.maxBidsPerRequest} عروض
-              أسعار موثوقة، وقارنها بوضوح قبل كشف رقم هاتفك.
+            <p className="truncate text-[11px] leading-normal text-slate-600 sm:text-xs">
+              استقبل حتى {adminSettings.maxBidsPerRequest} عروض موثوقة وقارنها قبل كشف رقمك.
             </p>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-4">
+          <div className="flex shrink-0 flex-wrap items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               data-testid="hero-new-request-btn"
               onClick={() => handleOpenWizardGuarded()}
-              className="inline-flex items-center gap-2 rounded-2xl bg-emerald-600 px-7 py-3.5 text-sm font-extrabold text-white shadow-xs transition-colors hover:bg-emerald-700"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-emerald-700 sm:px-5 sm:py-2.5"
             >
-              <FilePlus2 className="h-4 w-4" />
+              <FilePlus2 className="h-3.5 w-3.5" />
               <span>اطلب تسعيرة جديدة الآن</span>
             </button>
-            <span className="text-xs text-slate-500">
-              مجاني بالكامل للزبائن · الحد الأقصى {adminSettings.maxOpenRequestsPerCustomer || DEFAULT_MAX_OPEN_REQUESTS_PER_CUSTOMER} طلبات مفتوحة
+            <span className="text-[11px] text-slate-500">
+              مجاني · حتى {adminSettings.maxOpenRequestsPerCustomer || DEFAULT_MAX_OPEN_REQUESTS_PER_CUSTOMER} طلبات مفتوحة
             </span>
           </div>
         </div>
@@ -2034,16 +2046,9 @@ export const CustomerFlow: React.FC<CustomerFlowProps> = ({
         <div
           role="alert"
           data-testid="customer-open-limit-banner"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3.5 text-xs font-semibold text-amber-950"
+          className="rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3.5 text-xs font-semibold text-amber-950"
         >
-          <span>{openRequestsQuota.error}</span>
-          <button
-            type="button"
-            onClick={() => setSubView('active_requests')}
-            className="rounded-xl bg-amber-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-800"
-          >
-            إدارة الطلبات المفتوحة ({openRequestsQuota.openCount} / {openRequestsQuota.maxAllowed})
-          </button>
+          {openRequestsQuota.error} (يمكنك متابعة طلباتك المفتوحة من القائمة الجانبية)
         </div>
       )}
 
@@ -2053,116 +2058,6 @@ export const CustomerFlow: React.FC<CustomerFlowProps> = ({
         onOpenWizard={() => handleOpenWizardGuarded()}
         onRequestDirectQuote={handleOpenDirectAdModal}
       />
-
-      {/* 3 Clean Action Cards / Navigation Buttons */}
-      <section aria-label="إجراءات الزبون الرئيسية" className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <button
-          type="button"
-          data-testid="customer-action-active-requests"
-          onClick={() => {
-            if (isGuest && onRequireAuth) {
-              onRequireAuth({
-                role: 'customer',
-                reason: 'سجّل دخولك لعرض طلباتك النشطة ومتابعة عروض الأسعار الواردة لك.',
-              });
-              return;
-            }
-            setSubView('active_requests');
-          }}
-          className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 text-right shadow-xs transition-all hover:border-emerald-500 hover:shadow-sm"
-        >
-          <div>
-            <div className="flex items-center justify-between">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700 transition-colors group-hover:bg-emerald-600 group-hover:text-white">
-                <ClipboardList className="h-5 w-5" />
-              </div>
-              <span
-                data-testid="customer-open-quota-counter"
-                className="font-mono-tabular text-lg font-extrabold text-slate-900"
-              >
-                {displayOpenCount} / {openRequestsQuota.maxAllowed}
-              </span>
-            </div>
-            <h2 className="mt-4 text-base font-extrabold text-slate-900">
-              طلباتي النشطة والعروض الواردة
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-slate-500">
-              متابعة العداد الزمني ومقارنة عروض الأسعار واعتماد العرض الأنسب.
-            </p>
-          </div>
-          <div className="mt-5 text-xs font-bold text-emerald-700">
-            {isGuest ? 'تسجيل الدخول للمتابعة ←' : 'استعراض الطلبات ←'}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          data-testid="customer-action-messages"
-          onClick={() => {
-            if (isGuest && onRequireAuth) {
-              onRequireAuth({
-                role: 'customer',
-                reason: 'سجّل دخولك للوصول إلى المحادثات المباشرة والمحمية مع التجار.',
-              });
-              return;
-            }
-            setSubView('messages');
-          }}
-          className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 text-right shadow-xs transition-all hover:border-sky-500 hover:shadow-sm"
-        >
-          <div>
-            <div className="flex items-center justify-between">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-sky-50 text-sky-700 transition-colors group-hover:bg-sky-600 group-hover:text-white">
-                <MessageSquare className="h-5 w-5" />
-              </div>
-              <span className="font-mono-tabular text-lg font-extrabold text-slate-900">
-                {displayMessagesCount}
-              </span>
-            </div>
-            <h2 className="mt-4 text-base font-extrabold text-slate-900">المحادثات</h2>
-            <p className="mt-1 text-xs leading-relaxed text-slate-500">
-              رسائل مباشرة ومحمية مع التجار للاستفسار عن الكفالة وموعد التنفيذ.
-            </p>
-          </div>
-          <div className="mt-5 text-xs font-bold text-sky-700">
-            {isGuest ? 'تسجيل الدخول للمحادثات ←' : 'فتح المحادثات ←'}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          data-testid="customer-action-history"
-          onClick={() => {
-            if (isGuest && onRequireAuth) {
-              onRequireAuth({
-                role: 'customer',
-                reason: 'سجّل دخولك لاستعراض سجل طلباتك السابقة وتقييماتك.',
-              });
-              return;
-            }
-            setSubView('history');
-          }}
-          className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 text-right shadow-xs transition-all hover:border-slate-400 hover:shadow-sm"
-        >
-          <div>
-            <div className="flex items-center justify-between">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-100 text-slate-700 transition-colors group-hover:bg-slate-900 group-hover:text-white">
-                <History className="h-5 w-5" />
-              </div>
-              <span className="font-mono-tabular text-lg font-extrabold text-slate-900">
-                {displayPastCount}
-              </span>
-            </div>
-            <h2 className="mt-4 text-base font-extrabold text-slate-900">سجل الطلبات السابقة</h2>
-            <p className="mt-1 text-xs leading-relaxed text-slate-500">
-              عرض الصفقات المكتملة وأرقام التجار المعتمدين وتقييماتك السابقة.
-            </p>
-          </div>
-          <div className="mt-5 text-xs font-bold text-slate-800">
-            {isGuest ? 'تسجيل الدخول للسجل ←' : 'عرض السجل ←'}
-          </div>
-        </button>
-      </section>
 
       {/* Active & Upcoming Service Categories Quick-Launch Grid */}
       {visibleCategories.length > 0 && (

@@ -57,6 +57,11 @@ import {
   sweepUnopened24hRefundsInState,
   toggleCategoryActiveInState,
   validateAdImageFileSize,
+  validateAdVideoFile,
+  isLikelyVideoUrl,
+  isValidAdVideoUrlInput,
+  resolveAdBannerMedia,
+  MAX_AD_VIDEO_BYTES,
   validateSyrianPhone,
   parseOAuthErrorFromUrl,
   resolveOAuthRedirectUrl,
@@ -3332,5 +3337,48 @@ test('Merchant & Customer preview mock state builds complete non-null dashboards
   assert.equal(stripped.session.activeCustomerId, '');
 });
 
+test('Ad banner video/image media resolution and video validation handle MP4, WebM, DataURLs, and fallback cleanly', () => {
+  // Explicit video ad prefers videoUrl and preserves optional image poster
+  const explicitVideo = resolveAdBannerMedia({
+    mediaType: 'video',
+    videoUrl: 'https://cdn.example.com/promo.mp4',
+    imageUrl: 'https://cdn.example.com/poster.jpg',
+  });
+  assert.equal(explicitVideo.mediaType, 'video');
+  assert.equal(explicitVideo.mediaUrl, 'https://cdn.example.com/promo.mp4');
+  assert.equal(explicitVideo.posterImageUrl, 'https://cdn.example.com/poster.jpg');
 
+  // Legacy/auto-detected video URL stored inside imageUrl works seamlessly
+  const inferredFromUrl = resolveAdBannerMedia({
+    imageUrl: 'https://cdn.example.com/solar-showcase.webm?v=1',
+  });
+  assert.equal(inferredFromUrl.mediaType, 'video');
+  assert.equal(inferredFromUrl.mediaUrl, 'https://cdn.example.com/solar-showcase.webm?v=1');
 
+  // Standard image banner stays image
+  const imageBanner = resolveAdBannerMedia({
+    mediaType: 'image',
+    imageUrl: '/src/assets/images/banner.jpg',
+  });
+  assert.equal(imageBanner.mediaType, 'image');
+  assert.equal(imageBanner.mediaUrl, '/src/assets/images/banner.jpg');
+
+  // Video URL & file validation
+  assert.equal(isLikelyVideoUrl('data:video/mp4;base64,AAAA'), true);
+  assert.equal(isLikelyVideoUrl('https://example.com/pic.png'), false);
+  assert.equal(isValidAdVideoUrlInput('https://example.com/ad.mp4'), true);
+  assert.equal(isValidAdVideoUrlInput('javascript:alert(1)'), false);
+
+  assert.equal(
+    validateAdVideoFile({ size: 2_000_000, type: 'video/mp4', name: 'ad.mp4' }).valid,
+    true
+  );
+  assert.equal(
+    validateAdVideoFile({ size: 2_000_000, type: 'image/png', name: 'photo.png' }).valid,
+    false
+  );
+  assert.equal(
+    validateAdVideoFile({ size: MAX_AD_VIDEO_BYTES + 1, type: 'video/webm', name: 'big.webm' }).valid,
+    false
+  );
+});

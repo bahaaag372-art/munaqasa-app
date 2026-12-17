@@ -36,6 +36,7 @@ import {
   Trash2,
   Upload,
   Users,
+  Video,
   X,
   XCircle,
 } from 'lucide-react';
@@ -43,6 +44,7 @@ import { AD_IMAGE_PRESETS, CATEGORY_IMAGE_PRESETS, SYRIAN_CITIES } from '../data
 import type {
   AdBanner,
   AdBannerPlacement,
+  AdMediaType,
   AdPricingTier,
   AdTargetAudience,
   AdminSettings,
@@ -88,11 +90,13 @@ import {
   getPackageDisplayAmounts,
   getQuoteRefundablePoints,
   isAdBannerExpired,
+  isValidAdVideoUrlInput,
   lookupSalesVerificationCase,
   MAX_VOICE_NOTE_SECONDS,
   MIN_VOICE_NOTE_SECONDS,
   normalizeArabicDigits,
   parseCategoryOptionsCsv,
+  resolveAdBannerMedia,
   resolveAvailabilityStatus,
   resolveMaxVoiceNoteSeconds,
   resolveMerchantDistricts,
@@ -100,6 +104,7 @@ import {
   resolveMerchantReferralCode,
   resolvePackageAmounts,
   validateAdImageFileSize,
+  validateAdVideoFile,
 } from '../utils/marketplaceLogic';
 import { readImageFileAsDataUrl } from '../utils/imageUpload';
 import { CategoryIcon, CATEGORY_ICON_OPTIONS } from './CategoryIcon';
@@ -442,7 +447,9 @@ export const AdminFlow: React.FC<AdminFlowProps> = ({
   const [adMerchantId, setAdMerchantId] = useState('');
   const [adMerchantName, setAdMerchantName] = useState('');
   const [adExpiresDate, setAdExpiresDate] = useState('');
+  const [adMediaType, setAdMediaType] = useState<AdMediaType>('image');
   const [adImageUrl, setAdImageUrl] = useState(AD_IMAGE_PRESETS[0].imageUrl);
+  const [adVideoUrl, setAdVideoUrl] = useState('');
   const [adActive, setAdActive] = useState(true);
   const [adFormFeedback, setAdFormFeedback] = useState<{
     type: 'success' | 'error';
@@ -1068,7 +1075,9 @@ export const AdminFlow: React.FC<AdminFlowProps> = ({
     setAdMerchantId('');
     setAdMerchantName('');
     setAdExpiresDate('');
+    setAdMediaType('image');
     setAdImageUrl(AD_IMAGE_PRESETS[0].imageUrl);
+    setAdVideoUrl('');
     setAdActive(true);
   };
 
@@ -1086,9 +1095,38 @@ export const AdminFlow: React.FC<AdminFlowProps> = ({
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
+        setAdMediaType('image');
         setAdImageUrl(reader.result);
         setAdFormFeedback(null);
       }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleAdVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const check = validateAdVideoFile(file);
+    if (!check.valid) {
+      setAdFormFeedback({
+        type: 'error',
+        text: check.error ?? 'ملف الفيديو غير صالح.',
+      });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setAdMediaType('video');
+        setAdVideoUrl(reader.result);
+        setAdFormFeedback(null);
+      }
+    };
+    reader.onerror = () => {
+      setAdFormFeedback({
+        type: 'error',
+        text: 'تعذر قراءة ملف الفيديو. جرّب ملفاً أصغر أو استخدم رابط MP4 / WebM مباشر.',
+      });
     };
     reader.readAsDataURL(file);
   };
@@ -1101,6 +1139,16 @@ export const AdminFlow: React.FC<AdminFlowProps> = ({
         text: 'يرجى إدخال عنوان الإعلان والنص الترويجي.',
       });
       return;
+    }
+
+    if (adMediaType === 'video') {
+      if (!adVideoUrl.trim() || !isValidAdVideoUrlInput(adVideoUrl)) {
+        setAdFormFeedback({
+          type: 'error',
+          text: 'يرجى رفع ملف فيديو (MP4 أو WebM) أو إدخال رابط فيديو مباشر صالح.',
+        });
+        return;
+      }
     }
 
     const selectedMerchant = merchants.find((m) => m.id === adMerchantId);
@@ -1128,7 +1176,9 @@ export const AdminFlow: React.FC<AdminFlowProps> = ({
       merchantId: adMerchantId || selectedMerchant?.id || undefined,
       merchantName: resolvedMerchantName,
       expiresAt: resolvedExpiresAt,
-      imageUrl: adImageUrl.trim(),
+      mediaType: adMediaType,
+      imageUrl: adMediaType === 'image' ? adImageUrl.trim() : adImageUrl.trim(),
+      videoUrl: adMediaType === 'video' ? adVideoUrl.trim() : undefined,
       active: adActive,
       cancelled: adActive ? false : undefined,
     };
@@ -1150,6 +1200,7 @@ export const AdminFlow: React.FC<AdminFlowProps> = ({
   };
 
   const handleStartEditAd = (ad: AdBanner) => {
+    const resolvedMedia = resolveAdBannerMedia(ad);
     setEditingAdId(ad.id);
     setAdTitle(ad.title);
     setAdDescription(ad.description);
@@ -1166,7 +1217,13 @@ export const AdminFlow: React.FC<AdminFlowProps> = ({
     setAdMerchantId(matchedMerch?.id ?? ad.merchantId ?? '');
     setAdMerchantName(ad.merchantName ?? matchedMerch?.shopName ?? '');
     setAdExpiresDate(ad.expiresAt ? ad.expiresAt.slice(0, 10) : '');
-    setAdImageUrl(ad.imageUrl);
+    setAdMediaType(resolvedMedia.mediaType);
+    setAdImageUrl(
+      resolvedMedia.mediaType === 'image'
+        ? resolvedMedia.mediaUrl || AD_IMAGE_PRESETS[0].imageUrl
+        : resolvedMedia.posterImageUrl || AD_IMAGE_PRESETS[0].imageUrl
+    );
+    setAdVideoUrl(resolvedMedia.mediaType === 'video' ? resolvedMedia.mediaUrl : '');
     setAdActive(ad.active);
     setAdFormFeedback(null);
   };
@@ -4560,60 +4617,178 @@ export const AdminFlow: React.FC<AdminFlowProps> = ({
                   />
                 </div>
 
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-700">صورة الإعلان</span>
-                    <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">
-                      <Upload className="h-3 w-3" />
-                      <span>رفع صورة من جهازك</span>
-                      <input
-                        id="ad-image-upload"
-                        type="file"
-                        accept="image/*"
-                        onChange={handleAdImageUpload}
-                        className="hidden"
-                      />
-                    </label>
+                <div className="space-y-3">
+                  <div>
+                    <span className="mb-1.5 block text-xs font-bold text-slate-700">
+                      نوع الإعلان (صورة أو فيديو)
+                    </span>
+                    <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1">
+                      <button
+                        type="button"
+                        data-testid="ad-media-type-image"
+                        onClick={() => {
+                          setAdMediaType('image');
+                          setAdFormFeedback(null);
+                        }}
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors ${
+                          adMediaType === 'image'
+                            ? 'bg-white text-emerald-700 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <ImageIcon className="h-3.5 w-3.5" />
+                        <span>صورة</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="ad-media-type-video"
+                        onClick={() => {
+                          setAdMediaType('video');
+                          setAdFormFeedback(null);
+                        }}
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors ${
+                          adMediaType === 'video'
+                            ? 'bg-white text-emerald-700 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        <Video className="h-3.5 w-3.5" />
+                        <span>فيديو (MP4 / WebM)</span>
+                      </button>
+                    </div>
                   </div>
 
-                  {adImageUrl && (
-                    <div className="mb-2 overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
-                      <img
-                        src={adImageUrl}
-                        alt="معاينة صورة الإعلان"
-                        referrerPolicy="no-referrer"
-                        className="h-24 w-full object-cover"
+                  {adMediaType === 'image' ? (
+                    <div>
+                      <div className="mb-1.5 flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-700">صورة الإعلان</span>
+                        <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">
+                          <Upload className="h-3 w-3" />
+                          <span>رفع صورة من جهازك</span>
+                          <input
+                            id="ad-image-upload"
+                            type="file"
+                            accept="image/*"
+                            onChange={handleAdImageUpload}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+
+                      <input
+                        id="ad-image-url"
+                        type="url"
+                        dir="ltr"
+                        value={adImageUrl}
+                        onChange={(e) => setAdImageUrl(e.target.value)}
+                        placeholder="https://example.com/banner.jpg"
+                        className="mb-2 w-full rounded-xl border border-slate-300 px-3 py-1.5 text-left font-mono-tabular text-[11px] text-slate-800 focus:border-emerald-600 focus:outline-none"
                       />
+
+                      {adImageUrl && (
+                        <div className="mb-2 overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+                          <img
+                            src={adImageUrl}
+                            alt="معاينة صورة الإعلان"
+                            referrerPolicy="no-referrer"
+                            className="h-24 w-full object-cover"
+                          />
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-3 gap-2">
+                        {AD_IMAGE_PRESETS.map((preset) => {
+                          const selected = adImageUrl === preset.imageUrl;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              onClick={() => setAdImageUrl(preset.imageUrl)}
+                              className={`overflow-hidden rounded-xl border text-right transition-colors ${
+                                selected
+                                  ? 'border-emerald-600 ring-2 ring-emerald-500/30'
+                                  : 'border-slate-200 hover:border-slate-300'
+                              }`}
+                            >
+                              <img
+                                src={preset.imageUrl}
+                                alt={preset.label}
+                                referrerPolicy="no-referrer"
+                                className="h-14 w-full object-cover"
+                              />
+                              <div className="truncate bg-slate-50 px-1.5 py-1 text-[10px] font-semibold text-slate-700">
+                                {preset.label}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor="ad-video-url" className="text-xs font-bold text-slate-700">
+                          رابط أو ملف الفيديو (MP4 / WebM)
+                        </label>
+                        <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100">
+                          <Upload className="h-3 w-3" />
+                          <span>رفع فيديو من جهازك</span>
+                          <input
+                            id="ad-video-upload"
+                            data-testid="ad-video-upload-input"
+                            type="file"
+                            accept="video/mp4,video/webm,video/quicktime,video/*"
+                            onChange={handleAdVideoUpload}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+
+                      <input
+                        id="ad-video-url"
+                        data-testid="ad-video-url-input"
+                        type="url"
+                        dir="ltr"
+                        value={adVideoUrl.startsWith('data:video/') ? '' : adVideoUrl}
+                        onChange={(e) => {
+                          setAdVideoUrl(e.target.value);
+                          setAdFormFeedback(null);
+                        }}
+                        placeholder="https://example.com/ad-video.mp4"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-left font-mono-tabular text-xs text-slate-900 focus:border-emerald-600 focus:outline-none"
+                      />
+
+                      {adVideoUrl.startsWith('data:video/') && (
+                        <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-800">
+                          <span>تم إرفاق ملف فيديو من جهازك بنجاح</span>
+                          <button
+                            type="button"
+                            onClick={() => setAdVideoUrl('')}
+                            className="text-rose-600 hover:underline"
+                          >
+                            إزالة
+                          </button>
+                        </div>
+                      )}
+
+                      {adVideoUrl && (
+                        <div className="overflow-hidden rounded-xl border border-slate-200 bg-slate-900">
+                          <video
+                            src={adVideoUrl}
+                            autoPlay
+                            muted
+                            loop
+                            playsInline
+                            className="h-28 w-full object-cover"
+                          />
+                        </div>
+                      )}
+
+                      <p className="text-[11px] text-slate-500">
+                        يتم تشغيل فيديو الإعلان تلقائياً بشكل صامت ومتكرر داخل بطاقة العرض بحد أقصى 15 ميجابايت للملفات المرفوعة.
+                      </p>
                     </div>
                   )}
-
-                  <div className="grid grid-cols-3 gap-2">
-                    {AD_IMAGE_PRESETS.map((preset) => {
-                      const selected = adImageUrl === preset.imageUrl;
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => setAdImageUrl(preset.imageUrl)}
-                          className={`overflow-hidden rounded-xl border text-right transition-colors ${
-                            selected
-                              ? 'border-emerald-600 ring-2 ring-emerald-500/30'
-                              : 'border-slate-200 hover:border-slate-300'
-                          }`}
-                        >
-                          <img
-                            src={preset.imageUrl}
-                            alt={preset.label}
-                            referrerPolicy="no-referrer"
-                            className="h-14 w-full object-cover"
-                          />
-                          <div className="truncate bg-slate-50 px-1.5 py-1 text-[10px] font-semibold text-slate-700">
-                            {preset.label}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
 
                 <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
@@ -4718,6 +4893,7 @@ export const AdminFlow: React.FC<AdminFlowProps> = ({
                   <div className="space-y-3" data-testid="admin-ads-list">
                     {filteredBanners.map((ad) => {
                       const expired = isAdBannerExpired(ad.expiresAt);
+                      const resolvedMedia = resolveAdBannerMedia(ad);
                       const effectivePlacement = ad.placement ?? 'top_strip';
                       const placementLabel =
                         effectivePlacement === 'hero'
@@ -4738,9 +4914,23 @@ export const AdminFlow: React.FC<AdminFlowProps> = ({
                         >
                           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
                             <div className="flex items-start gap-3.5">
-                              {ad.imageUrl ? (
+                              {resolvedMedia.mediaType === 'video' && resolvedMedia.mediaUrl ? (
+                                <div className="relative h-16 w-24 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-900">
+                                  <video
+                                    src={resolvedMedia.mediaUrl}
+                                    muted
+                                    loop
+                                    playsInline
+                                    className="h-full w-full object-cover"
+                                  />
+                                  <span className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded bg-slate-950/75 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                                    <Video className="h-2.5 w-2.5" />
+                                    فيديو
+                                  </span>
+                                </div>
+                              ) : resolvedMedia.mediaUrl ? (
                                 <img
-                                  src={ad.imageUrl}
+                                  src={resolvedMedia.mediaUrl}
                                   alt={ad.title}
                                   referrerPolicy="no-referrer"
                                   className="h-16 w-24 shrink-0 rounded-xl border border-slate-200 object-cover"
@@ -4775,6 +4965,10 @@ export const AdminFlow: React.FC<AdminFlowProps> = ({
                                   <span aria-hidden="true">·</span>
                                   <span className="rounded-md bg-amber-50 px-2 py-0.5 text-amber-800">
                                     {placementLabel}
+                                  </span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-slate-700">
+                                    {resolvedMedia.mediaType === 'video' ? 'فيديو' : 'صورة'}
                                   </span>
                                   <span aria-hidden="true">·</span>
                                   <span className="text-indigo-700">

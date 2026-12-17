@@ -601,11 +601,24 @@ function mapLedgerFromRow(row: Record<string, unknown>): WalletLedgerEntry {
 }
 
 function mapAdBannerFromRow(row: Record<string, unknown>): AdBanner {
+  const rawImageUrl = row.image_url ? String(row.image_url) : '';
+  const rawVideoUrl = row.video_url ? String(row.video_url) : undefined;
+  const rawMediaType =
+    row.media_type === 'video' || row.media_type === 'image'
+      ? (row.media_type as 'image' | 'video')
+      : rawVideoUrl || /\.(mp4|webm|mov|m4v|ogg)(?:[?#].*)?$/i.test(rawImageUrl) || /^data:video\//i.test(rawImageUrl)
+        ? 'video'
+        : 'image';
+
   return {
     id: String(row.id),
     title: row.title ? String(row.title) : '',
     description: row.description ? String(row.description) : '',
-    imageUrl: row.image_url ? String(row.image_url) : '',
+    imageUrl: rawImageUrl,
+    mediaType: rawMediaType,
+    videoUrl:
+      rawVideoUrl ??
+      (rawMediaType === 'video' && rawImageUrl ? rawImageUrl : undefined),
     targetAudience: (row.target_audience as AdTargetAudience) || 'all',
     placement: row.placement ? (row.placement as AdBannerPlacement) : undefined,
     merchantId: row.merchant_id ? String(row.merchant_id) : undefined,
@@ -2042,11 +2055,25 @@ export async function upsertAdBannerInSupabase(
     finalImageUrl = upload.url;
   }
 
+  let finalVideoUrl = banner.videoUrl?.trim() || undefined;
+  if (finalVideoUrl && finalVideoUrl.startsWith('data:video/')) {
+    const ext = finalVideoUrl.includes('webm') ? 'webm' : 'mp4';
+    const upload = await uploadToSupabaseBucket(
+      STORAGE_BUCKETS.AD_BANNERS,
+      `banners/${banner.id}.${ext}`,
+      finalVideoUrl
+    );
+    finalVideoUrl = upload.url;
+  }
+
+  const isVideo = banner.mediaType === 'video' || Boolean(finalVideoUrl);
+  const fallbackMediaUrl = isVideo ? finalVideoUrl || finalImageUrl : finalImageUrl;
+
   const basePayload = {
     id: banner.id,
     title: banner.title,
     description: banner.description,
-    image_url: finalImageUrl,
+    image_url: fallbackMediaUrl,
     target_audience: banner.targetAudience,
     active: banner.active,
     action_label: banner.actionLabel ?? null,
@@ -2058,6 +2085,9 @@ export async function upsertAdBannerInSupabase(
   let { error } = await supabase.from('ads_and_banners').upsert(
     {
       ...basePayload,
+      image_url: finalImageUrl,
+      media_type: isVideo ? 'video' : 'image',
+      video_url: finalVideoUrl ?? null,
       placement: banner.placement ?? 'top_strip',
       merchant_id: banner.merchantId ?? null,
       merchant_name: banner.merchantName ?? null,
@@ -2073,7 +2103,9 @@ export async function upsertAdBannerInSupabase(
       error.message?.includes('placement') ||
       error.message?.includes('merchant_id') ||
       error.message?.includes('merchant_name') ||
-      error.message?.includes('cancelled'))
+      error.message?.includes('cancelled') ||
+      error.message?.includes('media_type') ||
+      error.message?.includes('video_url'))
   ) {
     const retry = await supabase.from('ads_and_banners').upsert(basePayload, { onConflict: 'id' });
     error = retry.error;

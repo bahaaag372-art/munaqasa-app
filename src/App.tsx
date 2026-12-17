@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   LogIn,
   LogOut,
+  Menu,
   Settings,
   Store,
   User,
@@ -114,7 +115,12 @@ import { AuthModal } from './components/AuthModal';
 import { AuthPage } from './components/AuthPage';
 import { RequestWizardModal } from './components/RequestWizardModal';
 import { SettingsHubModal } from './components/SettingsHubModal';
-import { CustomerFlow, type RequireAuthRequest } from './components/CustomerFlow';
+import {
+  CustomerFlow,
+  type CustomerSubView,
+  type RequireAuthRequest,
+} from './components/CustomerFlow';
+import { CustomerNavDrawer } from './components/CustomerNavDrawer';
 import { MerchantFlow } from './components/MerchantFlow';
 import { MerchantOnboarding } from './components/MerchantOnboarding';
 import { AdminFlow } from './components/AdminFlow';
@@ -166,8 +172,11 @@ export function App() {
     | { type: 'wizard'; categoryId?: string }
     | { type: 'switch_role'; role: Role }
     | { type: 'settings'; tab?: string }
+    | { type: 'customer_view'; subView: CustomerSubView }
     | null
   >(null);
+  const [customerSubView, setCustomerSubView] = useState<CustomerSubView>('home');
+  const [customerDrawerOpen, setCustomerDrawerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<string | undefined>(undefined);
   const [dismissedBannerIds, setDismissedBannerIds] = useState<string[]>([]);
@@ -473,7 +482,18 @@ export function App() {
     );
 
   const requireAuthForAction = (
-    req: RequireAuthRequest | { role?: Role; reason: string; pendingAction?: { type: 'wizard'; categoryId?: string } | { type: 'switch_role'; role: Role } | { type: 'settings'; tab?: string } | null }
+    req:
+      | RequireAuthRequest
+      | {
+          role?: Role;
+          reason: string;
+          pendingAction?:
+            | { type: 'wizard'; categoryId?: string }
+            | { type: 'switch_role'; role: Role }
+            | { type: 'settings'; tab?: string }
+            | { type: 'customer_view'; subView: CustomerSubView }
+            | null;
+        }
   ) => {
     setAuthPreferredRole(req.role ?? 'customer');
     setAuthPromptReason(req.reason);
@@ -481,10 +501,32 @@ export function App() {
     setAuthScreenOpen(true);
   };
 
+  const handleSelectCustomerSubViewFromDrawer = (nextSubView: CustomerSubView) => {
+    setCustomerDrawerOpen(false);
+    if (!stateRef.current.session.isAuthenticated) {
+      const reasonMap: Record<CustomerSubView, string> = {
+        home: 'سجّل دخولك لمتابعة حسابك.',
+        active_requests: 'سجّل دخولك لعرض طلباتك النشطة ومتابعة عروض الأسعار الواردة لك.',
+        messages: 'سجّل دخولك للوصول إلى المحادثات المباشرة والمحمية مع التجار.',
+        history: 'سجّل دخولك لاستعراض سجل طلباتك السابقة وتقييماتك.',
+      };
+      requireAuthForAction({
+        role: 'customer',
+        reason: reasonMap[nextSubView],
+        pendingAction: { type: 'customer_view', subView: nextSubView },
+      });
+      return;
+    }
+    setActiveRequestId(null);
+    setCustomerSubView(nextSubView);
+  };
+
   const handleSwitchRole = (role: Role) => {
+    setCustomerDrawerOpen(false);
     if (!stateRef.current.session.isAuthenticated) {
       if (role === 'customer') {
         setActiveRequestId(null);
+        setCustomerSubView('home');
         return;
       }
       requireAuthForAction({
@@ -1133,6 +1175,12 @@ export function App() {
       } else if (pendingPostAuthAction.type === 'settings' && payload.role !== 'admin') {
         setSettingsInitialTab(pendingPostAuthAction.tab);
         setSettingsOpen(true);
+      } else if (
+        pendingPostAuthAction.type === 'customer_view' &&
+        payload.role === 'customer'
+      ) {
+        setActiveRequestId(null);
+        setCustomerSubView(pendingPostAuthAction.subView);
       }
       setPendingPostAuthAction(null);
     }
@@ -1375,6 +1423,8 @@ export function App() {
     supabaseUserIdRef.current = null;
     setSupabaseUserId(null);
     setActiveRequestId(null);
+    setCustomerSubView('home');
+    setCustomerDrawerOpen(false);
     setWizardOpen(false);
     setSettingsOpen(false);
     setPendingPostAuthAction(null);
@@ -1400,6 +1450,8 @@ export function App() {
     supabaseUserIdRef.current = null;
     setSupabaseUserId(null);
     setActiveRequestId(null);
+    setCustomerSubView('home');
+    setCustomerDrawerOpen(false);
     setWizardOpen(false);
     setSettingsOpen(false);
     setAuthModalOpen(false);
@@ -1417,6 +1469,8 @@ export function App() {
     supabaseUserIdRef.current = null;
     setSupabaseUserId(null);
     setActiveRequestId(null);
+    setCustomerSubView('home');
+    setCustomerDrawerOpen(false);
     setWizardOpen(false);
     setSettingsOpen(false);
     setAuthModalOpen(false);
@@ -2013,12 +2067,25 @@ export function App() {
       data-role-theme={activeRole}
       className={`min-h-screen overflow-x-hidden pb-20 text-slate-900 transition-colors duration-300 md:pb-8 ${roleGradientClass}`}
     >
-      {/* Clean Consistent Top Header with Top-Right Settings Gear */}
+      {/* Clean Consistent Top Header */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 shadow-xs backdrop-blur-xs">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-2.5 sm:gap-4 sm:px-6 sm:py-3">
-          {/* Top-Right Cluster (Start in RTL): Settings Gear + Brand Wordmark + Role Label */}
+          {/* Top-Right Cluster (Start in RTL): Customer Hamburger Menu / Merchant Settings + Brand Wordmark */}
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
-            {!isGuest && activeRole !== 'admin' && (
+            {activeRole === 'customer' && (
+              <button
+                type="button"
+                onClick={() => setCustomerDrawerOpen(true)}
+                aria-label="القائمة الجانبية"
+                aria-expanded={customerDrawerOpen}
+                data-testid="customer-menu-btn"
+                className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 p-2 text-slate-800 transition-colors hover:border-emerald-400 hover:bg-emerald-50/70 hover:text-emerald-800"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+            )}
+
+            {!isGuest && activeRole === 'merchant' && (
               <button
                 type="button"
                 onClick={() => handleOpenSettings()}
@@ -2028,7 +2095,7 @@ export function App() {
               >
                 <Settings className="h-4 w-4 text-slate-700" />
                 <span>الإعدادات</span>
-                {activeRole === 'merchant' && merchantHasAdActionRequired && (
+                {merchantHasAdActionRequired && (
                   <span
                     aria-hidden="true"
                     className="h-2 w-2 rounded-full bg-emerald-600"
@@ -2041,6 +2108,7 @@ export function App() {
               type="button"
               onClick={() => {
                 setActiveRequestId(null);
+                setCustomerSubView('home');
                 if (!isGuest && activeRole === 'admin') {
                   handleSwitchRole('customer');
                 }
@@ -2173,6 +2241,8 @@ export function App() {
           <CustomerFlow
             isGuest={isGuest}
             onRequireAuth={requireAuthForAction}
+            subView={customerSubView}
+            onChangeSubView={setCustomerSubView}
             requests={visibleMarketplaceRequests}
             quotes={visibleMarketplaceQuotes}
             messages={state.messages}
@@ -2427,6 +2497,7 @@ export function App() {
           onClick={() => {
             handleSwitchRole('customer');
             setActiveRequestId(null);
+            setCustomerSubView('home');
           }}
           className={`flex flex-col items-center gap-0.5 px-3 py-1 text-[11px] font-semibold ${
             activeRole === 'customer' ? 'text-emerald-700' : 'text-slate-500'
@@ -2458,7 +2529,7 @@ export function App() {
           <span>الإدارة</span>
         </button>
 
-        {activeRole !== 'admin' && (
+        {activeRole === 'merchant' && !isGuest && (
           <button
             type="button"
             onClick={() => handleOpenSettings()}
@@ -2469,6 +2540,28 @@ export function App() {
           </button>
         )}
       </nav>
+
+      {/* Customer Right-Side Slide-Over Drawer */}
+      <CustomerNavDrawer
+        isOpen={activeRole === 'customer' && customerDrawerOpen}
+        onClose={() => setCustomerDrawerOpen(false)}
+        isGuest={isGuest}
+        displayName={state.session.displayName}
+        city={state.session.city}
+        district={state.session.district}
+        activeSubView={customerSubView}
+        openRequestsCount={
+          visibleMarketplaceRequests.filter((r) => r.status === 'open').length
+        }
+        messagesCount={visibleMarketplaceQuotes.length}
+        historyCount={
+          visibleMarketplaceRequests.filter(
+            (r) => r.status === 'awarded' || r.status === 'expired'
+          ).length
+        }
+        onOpenSettingsTab={(tab) => handleOpenSettings(tab)}
+        onSelectSubView={handleSelectCustomerSubViewFromDrawer}
+      />
 
       {/* Modals */}
       <RequestWizardModal

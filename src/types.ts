@@ -337,11 +337,15 @@ export type AdTargetAudience = 'customers' | 'merchants' | 'all';
 
 export type AdBannerPlacement = 'top_strip' | 'hero' | 'both';
 
+export type AdMediaType = 'image' | 'video';
+
 export interface AdBanner {
   id: string;
   title: string;
   description: string;
   imageUrl: string;
+  mediaType?: AdMediaType;
+  videoUrl?: string;
   targetAudience: AdTargetAudience;
   placement?: AdBannerPlacement;
   merchantId?: string;

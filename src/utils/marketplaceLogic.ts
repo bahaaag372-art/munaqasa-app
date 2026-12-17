@@ -1749,6 +1749,7 @@ export function savePointPackagesInState(
 }
 
 export const MAX_AD_IMAGE_BYTES = 2 * 1024 * 1024;
+export const MAX_AD_VIDEO_BYTES = 15 * 1024 * 1024;
 
 export function validateAdImageFileSize(fileSizeBytes: number): {
   valid: boolean;
@@ -1764,6 +1765,99 @@ export function validateAdImageFileSize(fileSizeBytes: number): {
     };
   }
   return { valid: true };
+}
+
+export function isLikelyVideoUrl(url?: string): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (/^data:video\//i.test(trimmed)) return true;
+  if (/^blob:/i.test(trimmed)) return true;
+  return /\.(mp4|webm|mov|m4v|ogg)(?:[?#].*)?$/i.test(trimmed);
+}
+
+export function isValidAdVideoUrlInput(url: string): boolean {
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (/^data:video\//i.test(trimmed) || /^blob:/i.test(trimmed)) return true;
+  if (trimmed.startsWith('/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function validateAdVideoFile(file: {
+  size: number;
+  type?: string;
+  name?: string;
+}): { valid: boolean; error?: string } {
+  const mime = (file.type ?? '').toLowerCase();
+  const name = (file.name ?? '').toLowerCase();
+  const isVideoMime = mime.startsWith('video/');
+  const isVideoExt = /\.(mp4|webm|mov|m4v|ogg)$/i.test(name);
+  if (!isVideoMime && !isVideoExt) {
+    return {
+      valid: false,
+      error: 'يرجى اختيار ملف فيديو صالح بصيغة MP4 أو WebM.',
+    };
+  }
+  if (!Number.isFinite(file.size) || file.size <= 0) {
+    return { valid: false, error: 'تعذر قراءة حجم ملف الفيديو المختار.' };
+  }
+  if (file.size > MAX_AD_VIDEO_BYTES) {
+    return {
+      valid: false,
+      error: 'حجم الفيديو يتجاوز الحد الأقصى المسموح (15 ميجابايت). يرجى اختيار فيديو أصغر أو استخدام رابط مباشر.',
+    };
+  }
+  return { valid: true };
+}
+
+export function resolveAdBannerMedia(banner: {
+  mediaType?: 'image' | 'video';
+  videoUrl?: string;
+  imageUrl?: string;
+}): { mediaType: 'image' | 'video'; mediaUrl: string; posterImageUrl?: string } {
+  const cleanVideoUrl = (banner.videoUrl ?? '').trim();
+  const cleanImageUrl = (banner.imageUrl ?? '').trim();
+
+  if (banner.mediaType === 'video') {
+    const resolvedVideo = cleanVideoUrl || cleanImageUrl;
+    if (resolvedVideo) {
+      return {
+        mediaType: 'video',
+        mediaUrl: resolvedVideo,
+        posterImageUrl:
+          cleanImageUrl && cleanImageUrl !== resolvedVideo && !isLikelyVideoUrl(cleanImageUrl)
+            ? cleanImageUrl
+            : undefined,
+      };
+    }
+  }
+
+  if (cleanVideoUrl) {
+    return {
+      mediaType: 'video',
+      mediaUrl: cleanVideoUrl,
+      posterImageUrl:
+        cleanImageUrl && !isLikelyVideoUrl(cleanImageUrl) ? cleanImageUrl : undefined,
+    };
+  }
+
+  if (isLikelyVideoUrl(cleanImageUrl)) {
+    return {
+      mediaType: 'video',
+      mediaUrl: cleanImageUrl,
+    };
+  }
+
+  return {
+    mediaType: 'image',
+    mediaUrl: cleanImageUrl,
+  };
 }
 
 export function createMerchantAdBookingInState(

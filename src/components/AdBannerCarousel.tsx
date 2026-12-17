@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Megaphone, X } from 'lucide-react';
 import type { AdBanner } from '../types';
+import { resolveAdBannerMedia } from '../utils/marketplaceLogic';
 
 interface AdBannerCarouselProps {
   banners: AdBanner[];
@@ -16,7 +17,7 @@ export const AdBannerCarousel: React.FC<AdBannerCarouselProps> = ({
   onActionClick,
 }) => {
   const [activeIndex, setActiveIndex] = useState(0);
-  const [imageFailedIds, setImageFailedIds] = useState<Record<string, boolean>>({});
+  const [mediaFailedIds, setMediaFailedIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (activeIndex >= banners.length && banners.length > 0) {
@@ -37,7 +38,8 @@ export const AdBannerCarousel: React.FC<AdBannerCarouselProps> = ({
   }
 
   const current = banners[activeIndex % banners.length];
-  const hasImage = Boolean(current.imageUrl) && !imageFailedIds[current.id];
+  const resolvedMedia = resolveAdBannerMedia(current);
+  const hasMedia = Boolean(resolvedMedia.mediaUrl) && !mediaFailedIds[current.id];
 
   const handlePrev = () => {
     setActiveIndex((prev) => (prev - 1 + banners.length) % banners.length);
@@ -55,16 +57,31 @@ export const AdBannerCarousel: React.FC<AdBannerCarouselProps> = ({
     >
       <div key={current.id} className="animate-slide-enter relative h-full w-full">
         {/* Full-bleed background visual (top and center unobstructed) */}
-        {hasImage ? (
-          <img
-            src={current.imageUrl}
-            alt={current.title}
-            referrerPolicy="no-referrer"
-            onError={() =>
-              setImageFailedIds((prev) => ({ ...prev, [current.id]: true }))
-            }
-            className="h-full w-full object-cover"
-          />
+        {hasMedia ? (
+          resolvedMedia.mediaType === 'video' ? (
+            <video
+              src={resolvedMedia.mediaUrl}
+              poster={resolvedMedia.posterImageUrl}
+              autoPlay
+              muted
+              loop
+              playsInline
+              onError={() =>
+                setMediaFailedIds((prev) => ({ ...prev, [current.id]: true }))
+              }
+              className="h-full w-full object-cover"
+            />
+          ) : (
+            <img
+              src={resolvedMedia.mediaUrl}
+              alt={current.title}
+              referrerPolicy="no-referrer"
+              onError={() =>
+                setMediaFailedIds((prev) => ({ ...prev, [current.id]: true }))
+              }
+              className="h-full w-full object-cover"
+            />
+          )
         ) : (
           <div
             className={`flex h-full w-full items-center justify-center ${
@@ -78,7 +95,7 @@ export const AdBannerCarousel: React.FC<AdBannerCarouselProps> = ({
         )}
 
         {/* Light/subtle bottom-only transparent gradient scrim for readability */}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[48%] bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[30%] bg-gradient-to-t from-slate-950/85 via-slate-950/35 to-transparent" />
 
         {/* Subtle corner dismiss button */}
         <button
@@ -91,10 +108,13 @@ export const AdBannerCarousel: React.FC<AdBannerCarouselProps> = ({
           <X className="h-4 w-4" />
         </button>
 
-        {/* Bottom-Aligned Copy, Action Button & Carousel Controls */}
-        <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col gap-2 px-4 pb-3.5 sm:flex-row sm:items-end sm:justify-between sm:px-7 sm:pb-5">
-          <div className="max-w-2xl space-y-0.5 text-right">
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold drop-shadow-xs">
+        {/* Compact Thin Bottom Bar: Copy, Slim Action Button & Carousel Controls */}
+        <div
+          data-testid="ad-carousel-overlay-bar"
+          className="absolute inset-x-0 bottom-0 z-10 flex items-end justify-between gap-2.5 px-3.5 pb-2.5 sm:px-5 sm:pb-3"
+        >
+          <div className="min-w-0 max-w-2xl flex-1 space-y-0.5 text-right">
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold leading-tight drop-shadow-xs">
               <span
                 className={
                   accentTone === 'merchant' ? 'text-amber-300' : 'text-emerald-300'
@@ -114,23 +134,23 @@ export const AdBannerCarousel: React.FC<AdBannerCarouselProps> = ({
               </span>
             </div>
 
-            <h2 className="line-clamp-1 text-sm font-extrabold leading-snug text-white drop-shadow-xs sm:text-lg">
+            <h2 className="line-clamp-1 text-xs font-extrabold leading-tight text-white drop-shadow-xs sm:text-base">
               {current.title}
             </h2>
 
             {current.description && (
-              <p className="line-clamp-1 text-xs leading-relaxed text-slate-100">
+              <p className="line-clamp-1 text-[10px] leading-tight text-slate-100/90 sm:text-xs">
                 {current.description}
               </p>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+          <div className="flex shrink-0 items-center gap-1.5">
             {current.actionLabel && onActionClick && (
               <button
                 type="button"
                 onClick={() => onActionClick(current)}
-                className={`rounded-xl px-4 py-2 text-xs font-extrabold text-white shadow-xs transition-colors whitespace-nowrap ${
+                className={`rounded-lg px-3 py-1.5 text-[11px] font-extrabold text-white shadow-xs transition-colors whitespace-nowrap ${
                   accentTone === 'merchant'
                     ? 'bg-amber-600 hover:bg-amber-500'
                     : 'bg-emerald-600 hover:bg-emerald-500'
@@ -140,47 +160,47 @@ export const AdBannerCarousel: React.FC<AdBannerCarouselProps> = ({
               </button>
             )}
 
-          {banners.length > 1 && (
-            <div className="flex shrink-0 items-center gap-1.5 self-end rounded-full border border-white/15 bg-slate-950/60 px-2 py-1 backdrop-blur-xs">
-              <button
-                type="button"
-                onClick={handlePrev}
-                aria-label="الإعلان السابق"
-                className="flex h-6 w-6 items-center justify-center rounded-full text-white/90 hover:bg-white/15"
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
+            {banners.length > 1 && (
+              <div className="flex shrink-0 items-center gap-1 self-end rounded-full border border-white/15 bg-slate-950/60 px-1.5 py-0.5 backdrop-blur-xs">
+                <button
+                  type="button"
+                  onClick={handlePrev}
+                  aria-label="الإعلان السابق"
+                  className="flex h-6 w-6 items-center justify-center rounded-full text-white/90 hover:bg-white/15"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
 
-              <div className="flex items-center gap-1.5 px-1" role="tablist" aria-label="تبديل الإعلانات">
-                {banners.map((ad, idx) => (
-                  <button
-                    key={ad.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={idx === activeIndex}
-                    aria-label={`عرض الإعلان ${idx + 1}`}
-                    onClick={() => setActiveIndex(idx)}
-                    className={`h-1.5 rounded-full transition-all ${
-                      idx === activeIndex
-                        ? accentTone === 'merchant'
-                          ? 'w-5 bg-amber-400'
-                          : 'w-5 bg-emerald-400'
-                        : 'w-1.5 bg-white/45 hover:bg-white/75'
-                    }`}
-                  />
-                ))}
+                <div className="flex items-center gap-1 px-0.5" role="tablist" aria-label="تبديل الإعلانات">
+                  {banners.map((ad, idx) => (
+                    <button
+                      key={ad.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={idx === activeIndex}
+                      aria-label={`عرض الإعلان ${idx + 1}`}
+                      onClick={() => setActiveIndex(idx)}
+                      className={`h-1.5 rounded-full transition-all ${
+                        idx === activeIndex
+                          ? accentTone === 'merchant'
+                            ? 'w-4 bg-amber-400'
+                            : 'w-4 bg-emerald-400'
+                          : 'w-1.5 bg-white/45 hover:bg-white/75'
+                      }`}
+                    />
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  aria-label="الإعلان التالي"
+                  className="flex h-6 w-6 items-center justify-center rounded-full text-white/90 hover:bg-white/15"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
               </div>
-
-              <button
-                type="button"
-                onClick={handleNext}
-                aria-label="الإعلان التالي"
-                className="flex h-6 w-6 items-center justify-center rounded-full text-white/90 hover:bg-white/15"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
+            )}
           </div>
         </div>
       </div>
